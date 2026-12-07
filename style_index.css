@@ -1,0 +1,114 @@
+/* NAVBAR */
+.navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 40px;
+  background-color: white;
+  border-bottom: 2px solid #eee;
+}
+
+.nav-links {
+  list-style: none;
+  display: flex;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+}
+
+.nav-links a {
+  text-decoration: none;
+  color: black;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 10px;
+  transition: 0.2s;
+}
+
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo img {
+  width: 90px;
+  height: 70px;
+  border-radius: 12px;
+}
+
+.logo h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+
+body {
+        background-color: #f8f3f0;
+        font-family: Arial, sans-serif;
+        color: #5c4b50;
+    }
+
+    .portada {
+        text-align: center;
+        padding: 70px 20px;
+        background-color: #fffaf8;
+    }
+
+    .portada h1 {
+        font-family: Georgia, serif;
+        font-size: 42px;
+        color: #8c6878;
+        margin-bottom: 15px;
+    }
+
+    .portada p {
+        font-size: 17px;
+        color: #897b7e;
+        margin-bottom: 25px;
+    }
+
+    .portada img {
+        width: 520px;
+        max-width: 100%;
+        height: auto;
+        border-radius: 15px;
+        margin: 15px 0 25px;
+    }
+
+    .btn-reserva {
+        display: inline-block;
+        background-color: #a47f91;
+        color: white;
+        padding: 13px 30px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 16px;
+        font-weight: bold;
+        transition: 0.3s;
+    }
+
+    .btn-reserva:hover {
+        background-color: #805e70;
+        color: white;
+        text-decoration: none;
+    }
+
+    .footer {
+        text-align: center;
+        padding: 40px 20px;
+    }
+
+    .footer h2 {
+        color: #8c6878;
+        font-family: Georgia, serif;
+        margin-bottom: 20px;
+    }
+
+    .footer p {
+        color: #897b7e;
+        line-height: 1.7;
+    }
+    
+    
