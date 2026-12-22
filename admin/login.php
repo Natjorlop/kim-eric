@@ -1,76 +1,118 @@
 <?php
 session_start();
 include("connexio.php");
-if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    echo "Formulari enviat correctament.";
-
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
 $error = "";
-$correcte = "";
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    $correu = trim($_POST["correu_acces"] ?? "");
-    $perfil = trim($_POST["perfil"] ?? "");
+    $perfil   = trim($_POST["perfil"] ?? "");
     $password = $_POST["password"] ?? "";
-    $confirmarPassword = $_POST["confirmar_password"] ?? "";
 
-    // Comprovar camps buits
-    if (
-        $correu === "" ||
-        $perfil === "" ||
-        $password === "" ||
-        $confirmarPassword === ""
-    ) {
+    if ($perfil === "" || $password === "") {
         $error = "Has d'omplir tots els camps.";
-    } elseif (!filter_var($correu, FILTER_VALIDATE_EMAIL)) {
-        $error = "Introdueix un correu electrònic vàlid.";
-    } elseif (strlen($password) < 8) {
-        $error = "La contrasenya ha de tenir almenys 8 caràcters.";
-    } elseif ($password !== $confirmarPassword) {
-        $error = "Les contrasenyes no coincideixen.";
     } else {
-        // Comprovar si el correu o el perfil ja existeixen
-        $stmt = $cnx->prepare(
-            "SELECT id_compte FROM compte
-             WHERE correu_acces = ? OR perfil = ?"
-        );
-
-        $stmt->bind_param("ss", $correu, $perfil);
-        $stmt->execute();
-        $result = $stmt->get_result();
-
-        if ($result->num_rows > 0) {
-            $error = "Aquest correu o nom d'usuari ja està registrat.";
-        } else {
-            // Encriptar la contrasenya
-            $hash = password_hash($password, PASSWORD_DEFAULT);
-            // Crear el compte
-            $stmtInsert = $cnx->prepare(
-                "INSERT INTO compte
-                (correu_acces, hash_contrasenya, perfil, actiu)
-                VALUES (?, ?, ?, 1)"
+        try {
+            // 1. Buscar el compte (totes les columnes)
+            $stmt = $cnx->prepare(
+                "SELECT * FROM compte
+                 WHERE perfil = ? AND actiu = 1
+                 LIMIT 1"
             );
+            $stmt->bind_param("s", $perfil);
+            $stmt->execute();
+            $compte = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
 
-            $stmtInsert->bind_param(
-                "sss",
-                $correu,
-                $hash,
-                $perfil
-            );
-
-            if ($stmtInsert->execute()) {
-                $correcte = "Compte creat correctament! Ja pots iniciar sessió.";
+            // 2. Comprovar la contrasenya
+            if (!$compte || !password_verify($password, $compte["hash_contrasenya"])) {
+                $error = "Usuari o contrasenya incorrectes.";
             } else {
-                $error = "No s'ha pogut crear el compte. Torna-ho a provar.";
+                $id_compte = (int)$compte["id_compte"];
+
+                // No guardem mai el hash a la sessió
+                unset($compte["hash_contrasenya"]);
+
+                // 3. Buscar el client enllaçat (compte.id_client -> client.id_client)
+                $client = null;
+                if (!empty($compte["id_client"])) {
+                    $idCli = (int)$compte["id_client"];
+                    $stmtC = $cnx->prepare(
+                        "SELECT * FROM client WHERE id_client = ? LIMIT 1"
+                    );
+                    $stmtC->bind_param("i", $idCli);
+                    $stmtC->execute();
+                    $client = $stmtC->get_result()->fetch_assoc();
+                    $stmtC->close();
+                }
+
+                // 4. Si no té client, se'n crea un de buit i s'enllaça al compte
+                if (!$client) {
+                    $nomClient    = $compte["perfil"];
+                    $correuClient = $compte["correu_acces"];
+
+                    $cnx->begin_transaction();
+
+                    $stmtN = $cnx->prepare(
+                        "INSERT INTO client (nom, cognoms, correu)
+                         VALUES (?, '', ?)"
+                    );
+                    $stmtN->bind_param("ss", $nomClient, $correuClient);
+                    $stmtN->execute();
+                    $nouId = (int)$cnx->insert_id;
+                    $stmtN->close();
+
+                    $stmtU = $cnx->prepare(
+                        "UPDATE compte SET id_client = ? WHERE id_compte = ?"
+                    );
+                    $stmtU->bind_param("ii", $nouId, $id_compte);
+                    $stmtU->execute();
+                    $stmtU->close();
+
+                    $cnx->commit();
+
+                    $stmtR = $cnx->prepare(
+                        "SELECT * FROM client WHERE id_client = ? LIMIT 1"
+                    );
+                    $stmtR->bind_param("i", $nouId);
+                    $stmtR->execute();
+                    $client = $stmtR->get_result()->fetch_assoc();
+                    $stmtR->close();
+
+                    $compte["id_client"] = $nouId;
+                }
+
+                $id_client = (int)$client["id_client"];
+
+                // 5. Guardar a la sessió QUI ha entrat i totes les seves dades
+                session_regenerate_id(true);
+
+                // Claus de sempre (per no trencar la resta de pàgines)
+                $_SESSION["user"]      = $compte["perfil"];
+                $_SESSION["id_compte"] = $id_compte;
+                $_SESSION["id_client"] = $id_client;
+
+                // Dades completes
+                $_SESSION["compte"] = $compte;   // id_compte, perfil, correu_acces, actiu, ...
+                $_SESSION["client"] = $client;   // id_client, nom, cognoms, correu, telefon, ...
+
+                // Dreceres còmodes
+                $_SESSION["nom"]     = $client["nom"]     ?? "";
+                $_SESSION["cognoms"] = $client["cognoms"] ?? "";
+                $_SESSION["correu"]  = $client["correu"]  ?? ($compte["correu_acces"] ?? "");
+                $_SESSION["telefon"] = $client["telefon"] ?? "";
+                $_SESSION["id_professional"] = $compte["id_professional"] ?? null;
+
+                header("Location: ../admin/index.php");
+                exit;
             }
-            $stmtInsert->close();
+        } catch (Throwable $e) {
+            error_log("Error login: " . $e->getMessage());
+            $error = "No s'ha pogut iniciar sessió. Torna-ho a provar.";
         }
-        $stmt->close();
     }
 }
 ?>
-
-
 <!DOCTYPE html>
 <html lang="ca">
 <head>
@@ -91,8 +133,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             les teves cites de bellesa.
         </p>
 
-            <form action="login.php" method="POST">            
-                <label for="perfil">Nom d'usuari</label>
+        <?php if ($error !== ""): ?>
+            <p class="error"><?= htmlspecialchars($error) ?></p>
+        <?php endif; ?>
+
+        <form action="login.php" method="POST">
+            <label for="perfil">Nom d'usuari</label>
             <input
                 type="text"
                 id="perfil"
@@ -106,8 +152,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 id="password"
                 name="password"
                 placeholder="La teva contrasenya"
-                required
-            >
+                required>
 
             <label class="mostrar">
                 <input type="checkbox" id="mostrarPassword">
@@ -121,21 +166,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             <a href="registre.php">Registra't aquí</a>
         </p>
 
-    <?php
-}
-    ?>
         <a href="../acces.php" class="enrere">
-         ← Anar enrere
+            ← Anar enrere
         </a>
     </div>
 
-
     <script>
-        document.getElementById("mostrarPassword").addEventListener("change", function() {
+        document.getElementById("mostrarPassword").addEventListener("change", function () {
             document.getElementById("password").type =
                 this.checked ? "text" : "password";
         });
     </script>
-
 </body>
 </html>
